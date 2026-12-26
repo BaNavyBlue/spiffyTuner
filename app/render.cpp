@@ -17,7 +17,7 @@ namespace
 
    void save(el::view& view, std::filesystem::path const& file)
    {
-      art::image picture{size, 1};
+      art::image picture{size, 2};      // sharp on dense screens, and in the README
       {
          art::offscreen_image target{picture};
          art::canvas canvas{target.context()};

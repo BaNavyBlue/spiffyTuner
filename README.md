@@ -4,6 +4,8 @@ A strobe-style guitar and bass tuner built on the Cycfi libraries:
 [Q](https://github.com/cycfi/Q) for pitch detection and audio input,
 [Elements](https://github.com/cycfi/elements) for the window.
 
+<img src="docs/in_tune.png" width="720" alt="The tuner with a guitar's A string in tune: a large green A2, 110.02 Hz, +0.3 cents, over a strobe and a cent scale">
+
 - Reads from B0 on a 5-string bass (about 31 Hz) to the 24th fret of a guitar
 - A4 reference from 380 to 480 Hz, in steps of 0.1 Hz, with common presets
 - Quarter tones, or any equal division of the octave (EDO) from 5 to 72
@@ -37,6 +39,8 @@ four times as fast, so they show the last fraction of a cent. The display goes
 green within 1 cent.
 
 ## Quarter tones and other EDOs
+
+<img src="docs/quarter_tone.png" width="720" alt="The tuner in quarter tones: A half sharp 3, 226.60 Hz, 1.2 cents sharp, with the cent scale 25 cents either way">
 
 The Scale menu has the common ones, 24-EDO being quarter tones; the buttons
 beside it reach the rest one at a time. A4 is always a note of the scale, at
@@ -88,6 +92,8 @@ The window can be drawn to PNG files without a display:
     cmake -S . -B build-headless -DELEMENTS_HOST_UI_LIBRARY=headless
     cmake --build build-headless -j8
     ctest --test-dir build-headless -j4      # pictures land in build-headless/app
+
+The pictures on this page are made that way.
 
 ## Layout
 
