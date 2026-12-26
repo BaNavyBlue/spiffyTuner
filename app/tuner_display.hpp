@@ -22,7 +22,8 @@ namespace spiffy
 
       // Advance by dt seconds. True when it needs drawing again.
       bool              update(reading const& r, double a4, edo const& scale, tuning const& t, double dt);
-      void              message(std::string text)     { _message = std::move(text); }
+      void              message(std::string text, std::string hint)
+                        { _message = std::move(text); _hint = std::move(hint); }
 
    private:
 
@@ -38,7 +39,7 @@ namespace spiffy
       target            _target;
       edo               _edo;
       tuning            _tuning;
-      std::string       _message;
+      std::string       _message, _hint;
       double            _a4 = standard_reference;
       bool              _seen = false;    // there has been a note
       double            _glow = 0;        // 1 while a note sounds, fading after

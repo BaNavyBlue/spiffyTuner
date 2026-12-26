@@ -10,6 +10,8 @@
 #if defined(_WIN32)
 #include <io.h>
 #include <windows.h>
+#elif defined(__APPLE__)
+#include "microphone.hpp"
 #endif
 
 namespace el = cycfi::elements;
@@ -63,6 +65,13 @@ namespace
       int const chosen = index_of(devices, saved.device);
       if (chosen < 0)
          return std::puts("no audio input found"), 1;
+#if defined(__APPLE__)
+      // The terminal is what macOS holds to account here, not the tuner
+      if (auto const mic = spiffy::microphone_access(); mic == spiffy::microphone::refused)
+         return std::puts("macOS keeps the microphone from this terminal: allow it in System Settings, Privacy & Security, Microphone"), 1;
+      else if (mic == spiffy::microphone::undecided)
+         std::puts("macOS is asking whether this terminal may use the microphone"), std::fflush(stdout);
+#endif
       static spiffy::audio_input input;
       input.channel(saved.channel);
       if (auto const error = input.open(devices[chosen]); !error.empty())
@@ -120,6 +129,20 @@ namespace
       {
          if (device < 0)
             return _panel.message("No audio input found");
+#if defined(__APPLE__)
+         _wanted = device;
+         switch (spiffy::microphone_access())
+         {
+            case spiffy::microphone::allowed:
+               break;
+            case spiffy::microphone::undecided:
+               _panel.message("May spiffyTuner listen?", "macOS is asking");
+               return spiffy::ask_for_microphone([this] { listen(_wanted); });
+            case spiffy::microphone::refused:
+               return _panel.message("macOS is not letting spiffyTuner listen"
+                , "Allow it in System Settings, under Privacy & Security, Microphone");
+         }
+#endif
          _input.channel(_settings.channel);
          _panel.message(_input.open(_devices[device]));
       }
@@ -148,6 +171,9 @@ namespace
       el::view                            _view;
       spiffy::tuner_panel                 _panel;
       spiffy::audio_input                 _input;
+#if defined(__APPLE__)
+      int                                 _wanted = -1;     // once macOS allows it
+#endif
       std::chrono::steady_clock::time_point _then;
    };
 }

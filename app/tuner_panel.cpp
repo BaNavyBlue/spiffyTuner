@@ -220,9 +220,9 @@ namespace spiffy
       _view.refresh();
    }
 
-   void tuner_panel::message(std::string text)
+   void tuner_panel::message(std::string text, std::string hint)
    {
-      _display->message(std::move(text));
+      _display->message(std::move(text), std::move(hint));
       _view.refresh();
    }
 

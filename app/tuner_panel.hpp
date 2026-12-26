@@ -19,7 +19,7 @@ namespace spiffy
                         tuner_panel(el::view& view_, settings& s, std::vector<source> sources, int current);
 
       void              update(reading const& r, double dt);
-      void              message(std::string text);
+      void              message(std::string text, std::string hint = "Choose another input below");
       void              heard_on(int channel);
 
       // The user chose another input or channel (-1: automatic)

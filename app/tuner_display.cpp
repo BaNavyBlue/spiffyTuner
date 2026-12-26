@@ -118,7 +118,7 @@ namespace spiffy
          cnv.fill_text(_message.empty() ? "Pluck a string" : _message, {mid, area.top + size * 0.5f});
          cnv.font(body().size(14));
          cnv.fill_style(muted);
-         cnv.fill_text(_message.empty() ? "One at a time, and let it ring" : "Choose another input below", {mid, area.top + size * 0.5f + 28});
+         cnv.fill_text(_message.empty() ? "One at a time, and let it ring" : _hint, {mid, area.top + size * 0.5f + 28});
          return;
       }
 

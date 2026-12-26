@@ -46,12 +46,36 @@ the others, as Windows divides them: often one entry for each pair of an
 interface's inputs. If some are missing, look for them in the interface's own
 control panel. ASIO is not used.
 
+### macOS
+
+Runs on macOS 11 or later, on Intel and Apple silicon. Building needs Apple's
+command line tools (`xcode-select --install`) and CMake 3.21.
+
+    packaging/macos/make-dmg.sh
+
+leaves `spiffyTuner.app`, for both kinds of Mac, and a disk image of it in
+`build-macos`. The app needs nothing installed beside it: open the disk image
+and drag it to Applications. For this Mac alone:
+
+    cmake -S . -B build
+    cmake --build build -j8
+    open build/app/spiffyTuner.app
+
+The first time, macOS asks whether spiffyTuner may use the microphone, by which
+it means any input. If that was refused, allow it in System Settings, under
+Privacy & Security, Microphone.
+
+Unless it was signed with an Apple developer certificate, a downloaded copy is
+stopped the first time it is opened. System Settings, Privacy & Security, then
+has an Open Anyway button.
+
 ### Checking an input
 
 `spiffyTuner --listen 10` prints readings in the terminal for ten seconds
 instead of opening a window. It is the quickest way to check an input. On
 Windows the prompt comes back at once and the readings follow it. In a Command
-Prompt, `start /wait spiffyTuner --listen 10` holds it until they are done.
+Prompt, `start /wait spiffyTuner --listen 10` holds it until they are done. On
+a Mac the program is `spiffyTuner.app/Contents/MacOS/spiffyTuner`.
 
 On a Scarlett, plug into input 1 or 2, switch that input to INST, and turn the
 gain up until the bar at the bottom moves well past the middle.
@@ -130,7 +154,9 @@ The pictures on this page are made that way.
 | `src/notes.hpp` | Scales, note names, reference pitch, tunings |
 | `app/audio_input.*` | Capture through q_io, analysis thread |
 | `app/tuner_display.*`, `app/tuner_panel.*` | The Elements UI |
+| `app/microphone.*` | macOS's permission to record |
 | `cmake/deps.cmake` | Pinned versions of Q, Elements and RtAudio |
+| `packaging/macos/` | The Mac app's properties and icon, and its disk image |
 
 ## Licence
 
