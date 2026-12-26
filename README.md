@@ -1,0 +1,87 @@
+# spiffyTuner
+
+A strobe-style guitar and bass tuner built on the Cycfi libraries:
+[Q](https://github.com/cycfi/Q) for pitch detection and audio input,
+[Elements](https://github.com/cycfi/elements) for the window.
+
+- Reads from B0 on a 5-string bass (about 31 Hz) to the 24th fret of a guitar
+- A4 reference from 380 to 480 Hz, in steps of 0.1 Hz, with common presets
+- Chromatic, or a fixed tuning: guitar (standard, drop D, Eb, D, DADGAD,
+  open G, 7-string) and bass (4, 5 and 6 strings, drop D)
+- Any input of the audio interface, or automatically the one being played
+- Settings are remembered, in `~/.config/spiffyTuner/settings`
+
+## Build and run
+
+Needs CMake 3.21, a C++20 compiler, and the development files for GTK 3,
+Cairo, fontconfig, freetype, libwebp and JACK (PipeWire's will do). The Cycfi
+libraries are downloaded, at fixed versions, the first time, which takes a few
+minutes.
+
+    cmake -S . -B build
+    cmake --build build -j8
+    ./build/app/spiffyTuner
+
+`spiffyTuner --listen 10` prints readings in the terminal for ten seconds
+instead of opening a window. It is the quickest way to check an input.
+
+On a Scarlett, plug into input 1 or 2, switch that input to INST, and turn the
+gain up until the bar at the bottom moves well past the middle.
+
+## Reading it
+
+The strobe turns by the difference between the string and its target: right
+when sharp, left when flat, still when in tune. The upper rings turn two and
+four times as fast, so they show the last fraction of a cent. The display goes
+green within 1 cent.
+
+## How it measures
+
+Q's BACF detector finds the note quickly, but it follows the whole waveform. A
+real string's overtones are slightly sharp of exact multiples, so BACF alone
+reads sharp and moves as they fade. `src/tuner_engine.cpp` therefore uses it
+only as a starting point:
+
+1. Measure up to eight partials by how far the phase of each advances across a
+   window of 0.2 to 0.5 s.
+2. Fit the stiff-string law `f_k = k f0 sqrt(1 + B k^2)` through them.
+3. Report the first partial. The partials present also show when BACF has
+   settled an octave (or more) too low or too high, which is corrected.
+
+Errors on synthetic strings of known pitch, from `ctest`. Worst is the largest
+single reading over six takes of each of 13 strings:
+
+| Signal | Q's BACF alone, rms | spiffyTuner, worst |
+|---|---|---|
+| Clean, 60 dB signal to noise | 0.8 to 5.8 cents, plus octave errors | 0.03 cents |
+| Peaks at -40 dBFS, 50 dB signal to noise | 0.9 to 5.8 cents, plus octave errors | 0.02 cents |
+| 40 dB signal to noise, and mains hum 40 dB down | 1 to 6 cents, plus octave errors | 0.15 cents; 1.4 on B0 |
+
+In practice the limits are the string, whose pitch falls by several cents after
+a hard pluck, and the interface's clock. A clock error of 50 parts per million,
+for example, is 0.09 cents.
+
+## Tests
+
+    ctest --test-dir build -j4
+
+The window can be drawn to PNG files without a display:
+
+    cmake -S . -B build-headless -DELEMENTS_HOST_UI_LIBRARY=headless
+    cmake --build build-headless -j8
+    ctest --test-dir build-headless -j4      # pictures land in build-headless/app
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/tuner_engine.*` | Pitch measurement; no audio I/O or UI |
+| `src/notes.hpp` | Notes, reference pitch, tunings |
+| `app/audio_input.*` | Capture through q_io, analysis thread |
+| `app/tuner_display.*`, `app/tuner_panel.*` | The Elements UI |
+| `cmake/deps.cmake` | Pinned versions of Q, Elements and RtAudio |
+
+## Licence
+
+MIT, see `LICENSE`. Q and Elements (MIT) and RtAudio (a similar licence of its
+own) are downloaded by the build and are not part of this repository.

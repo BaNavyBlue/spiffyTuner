@@ -1,0 +1,66 @@
+# Everything Cycfi, pinned to releases. Q's repository carries hundreds of
+# megabytes of test audio, so only its two library folders are checked out.
+# Artist, which Elements brings along, supplies the infra headers all share.
+include(FetchContent)
+find_package(Git REQUIRED)
+
+# ---- Elements ---------------------------------------------------------------
+set(ELEMENTS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(cycfi_elements
+   GIT_REPOSITORY https://github.com/cycfi/elements.git
+   GIT_TAG v1.0.2
+   GIT_SHALLOW TRUE
+   GIT_SUBMODULES_RECURSE TRUE
+)
+FetchContent_MakeAvailable(cycfi_elements)
+
+# ---- RtAudio ----------------------------------------------------------------
+# On Linux only JACK by default: PipeWire provides it, each interface input
+# arrives on its own port, and nothing is remixed or resampled on the way.
+if (UNIX AND NOT APPLE)
+   option(SPIFFY_JACK  "Capture through JACK (or PipeWire's JACK)" ON)
+   option(SPIFFY_PULSE "Capture through PulseAudio" OFF)
+   option(SPIFFY_ALSA  "Capture through ALSA directly" OFF)
+   set(RTAUDIO_API_JACK  ${SPIFFY_JACK}  CACHE BOOL "" FORCE)
+   set(RTAUDIO_API_PULSE ${SPIFFY_PULSE} CACHE BOOL "" FORCE)
+   set(RTAUDIO_API_ALSA  ${SPIFFY_ALSA}  CACHE BOOL "" FORCE)
+   set(RTAUDIO_API_OSS   OFF CACHE BOOL "" FORCE)
+endif()
+set(RTAUDIO_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+FetchContent_Declare(rtaudio
+   GIT_REPOSITORY https://github.com/thestk/rtaudio.git
+   GIT_TAG 6.0.1
+   GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(rtaudio)
+unset(CMAKE_DEBUG_POSTFIX CACHE)
+
+# ---- Q ----------------------------------------------------------------------
+set(SPIFFY_Q_DIR "" CACHE PATH "Use this Q checkout instead of downloading one")
+set(q_dir "${SPIFFY_Q_DIR}")
+if (NOT q_dir)
+   set(q_dir "${CMAKE_BINARY_DIR}/_deps/q-src")
+   if (NOT EXISTS "${q_dir}/q_io/CMakeLists.txt")
+      message(STATUS "Fetching Q v1.5.5")
+      file(REMOVE_RECURSE "${q_dir}")
+      execute_process(COMMAND ${GIT_EXECUTABLE} clone -q --depth 1
+            --filter=blob:none --sparse --branch v1.5.5
+            -c advice.detachedHead=false
+            https://github.com/cycfi/Q.git "${q_dir}"
+         COMMAND_ERROR_IS_FATAL ANY)
+      execute_process(COMMAND ${GIT_EXECUTABLE} sparse-checkout set q_lib q_io
+         WORKING_DIRECTORY "${q_dir}" COMMAND_ERROR_IS_FATAL ANY)
+   endif()
+endif()
+add_subdirectory("${q_dir}/q_lib" q_lib)
+
+# q_io's audio half. Its own CMakeLists also builds the MIDI half, which a
+# tuner has no use for and which downloads a further library.
+add_library(q_audio STATIC
+   "${q_dir}/q_io/src/audio_device.cpp"
+   "${q_dir}/q_io/src/audio_stream.cpp"
+)
+target_include_directories(q_audio PUBLIC "${q_dir}/q_io/include")
+target_link_libraries(q_audio PUBLIC libq PRIVATE rtaudio)
