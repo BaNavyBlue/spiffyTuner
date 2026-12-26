@@ -3,6 +3,7 @@
 # Artist, which Elements brings along, supplies the infra headers all share.
 include(FetchContent)
 find_package(Git REQUIRED)
+set(BUILD_SHARED_LIBS OFF)
 
 # ---- Elements ---------------------------------------------------------------
 set(ELEMENTS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -26,9 +27,13 @@ if (UNIX AND NOT APPLE)
    set(RTAUDIO_API_ALSA  ${SPIFFY_ALSA}  CACHE BOOL "" FORCE)
    set(RTAUDIO_API_OSS   OFF CACHE BOOL "" FORCE)
 endif()
+# On Windows WASAPI alone, RtAudio's own default. Listing ASIO devices starts
+# every ASIO driver installed, and a faulty one (ASIO4ALL's, for one) takes the
+# program down with it.
 set(RTAUDIO_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)     # heed BUILD_SHARED_LIBS
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)     # heed CMAKE_MSVC_RUNTIME_LIBRARY
 FetchContent_Declare(rtaudio
    GIT_REPOSITORY https://github.com/thestk/rtaudio.git
    GIT_TAG 6.0.1

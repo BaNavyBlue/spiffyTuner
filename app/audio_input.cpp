@@ -30,6 +30,12 @@ namespace spiffy
    std::vector<input_device> input_devices()
    {
       std::vector<input_device> result;
+#if defined(_WIN32)
+      // Windows lists what records apart from what plays, so nothing tells an
+      // interface from a webcam. The input chosen in its sound settings does.
+      if (auto const d = q::audio_device::get(q::audio_device::default_id); d.input_channels() > 0)
+         result.push_back({d.id(), "Windows default", int(d.input_channels())});
+#endif
       for (auto const& d : q::audio_device::list())
       {
          int in = int(d.input_channels());
@@ -47,6 +53,8 @@ namespace spiffy
 
    int preferred_device(std::vector<input_device> const& devices)
    {
+      if (!devices.empty() && devices.front().id == q::audio_device::default_id)
+         return 0;
       for (std::size_t i = 0; i != devices.size(); ++i)
          if (devices[i].name.find("Built-in") == std::string::npos
             && q::audio_device::get(devices[i].id).output_channels() > 0)

@@ -12,21 +12,46 @@ A strobe-style guitar and bass tuner built on the Cycfi libraries:
 - Chromatic, or a fixed tuning: guitar (standard, drop D, Eb, D, DADGAD,
   open G, 7-string) and bass (4, 5 and 6 strings, drop D)
 - Any input of the audio interface, or automatically the one being played
-- Settings are remembered, in `~/.config/spiffyTuner/settings`
+- Settings are remembered, in `~/.config/spiffyTuner/settings`, or
+  `%APPDATA%\spiffyTuner\settings` on Windows
 
 ## Build and run
 
+The Cycfi libraries are downloaded, at fixed versions, the first time, which
+takes a few minutes.
+
+### Linux
+
 Needs CMake 3.21, a C++20 compiler, and the development files for GTK 3,
-Cairo, fontconfig, freetype, libwebp and JACK (PipeWire's will do). The Cycfi
-libraries are downloaded, at fixed versions, the first time, which takes a few
-minutes.
+Cairo, fontconfig, freetype, libwebp and JACK (PipeWire's will do).
 
     cmake -S . -B build
     cmake --build build -j8
     ./build/app/spiffyTuner
 
+### Windows
+
+Needs Git, CMake 3.21, and Visual Studio 2022 with its C++ tools, version
+17.14 or later: older compilers get Elements' Direct2D drawing wrong.
+
+    cmake -S . -B build
+    cmake --build build --config Release -j8
+    build\app\Release\spiffyTuner.exe
+
+The program is `spiffyTuner.exe` and the `resources` folder beside it. Copy the
+two together to wherever they should live; there is nothing to install.
+
+It starts on the input chosen in Windows' sound settings. The Input menu has
+the others, as Windows divides them: often one entry for each pair of an
+interface's inputs. If some are missing, look for them in the interface's own
+control panel. ASIO is not used.
+
+### Checking an input
+
 `spiffyTuner --listen 10` prints readings in the terminal for ten seconds
-instead of opening a window. It is the quickest way to check an input.
+instead of opening a window. It is the quickest way to check an input. On
+Windows the prompt comes back at once and the readings follow it. In a Command
+Prompt, `start /wait spiffyTuner --listen 10` holds it until they are done.
 
 On a Scarlett, plug into input 1 or 2, switch that input to INST, and turn the
 gain up until the bar at the bottom moves well past the middle.
@@ -85,13 +110,15 @@ for example, is 0.09 cents.
 
 ## Tests
 
-    ctest --test-dir build -j4
+    ctest --test-dir build -j4                # on Windows add -C Release
 
 The window can be drawn to PNG files without a display:
 
     cmake -S . -B build-headless -DELEMENTS_HOST_UI_LIBRARY=headless
     cmake --build build-headless -j8
     ctest --test-dir build-headless -j4      # pictures land in build-headless/app
+
+On Windows add `--config Release` and `-C Release` here as well.
 
 The pictures on this page are made that way.
 

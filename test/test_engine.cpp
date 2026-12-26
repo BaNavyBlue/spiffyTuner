@@ -12,10 +12,48 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <utility>
 
 using spiffy::tuner_engine;
 constexpr double two_pi = 6.283185307179586;
 double cents(double a, double b) { return 1200 * std::log2(a / b); }
+
+// The standard's own distributions differ from one library to the next. These
+// draw the same everywhere, so every platform is tested on the same strings;
+// the numbers are those libstdc++ gives.
+struct uniform
+{
+   double operator()(std::mt19937& g)
+   {
+      double const low = g(), high = g();
+      return (low + high * 0x1p32) / 0x1p64;
+   }
+};
+
+struct gaussian
+{
+   double operator()(std::mt19937& g)
+   {
+      if (std::exchange(ready, false))
+         return spare;
+      double x, y, r;
+      do
+      {
+         x = 2 * u(g) - 1;
+         y = 2 * u(g) - 1;
+         r = x * x + y * y;
+      }
+      while (r > 1 || r == 0);
+      double const m = std::sqrt(-2 * std::log(r) / r);
+      spare = x * m;
+      ready = true;
+      return y * m;
+   }
+
+   uniform  u;
+   double   spare = 0;
+   bool     ready = false;
+};
 
 struct string_model { char const* name; double f, B; };
 string_model const strings[] = {
@@ -31,8 +69,8 @@ struct tone { std::vector<float> x; double truth; };
 tone pluck(string_model const& s, double sps, double secs, double snr, double hum_db, double level, unsigned seed)
 {
    std::mt19937 g(seed);
-   std::uniform_real_distribution<double> u(0, 1);
-   std::normal_distribution<double> gauss(0, 1);
+   uniform u;
+   gaussian gauss;
    double const f0 = s.f * std::exp2((u(g) - 0.5) * 60 / 1200);
    double const pick = 0.10 + 0.14 * u(g), coil = 0.08 + 0.15 * u(g);
    std::vector<double> x(std::size_t(sps * secs));
@@ -187,7 +225,7 @@ int main(int argc, char** argv)
       {
          double const level[] = {0.06, 0.9, 1.0, 0.28, 0.006, 0.02, 0.0016, 0.0025};
          tuner_engine e4{sps}; int strays = 0, shown = 0;
-         std::mt19937 g(5); std::normal_distribution<double> gauss(0, 1);
+         std::mt19937 g(5); gaussian gauss;
          for (int b = 0; b != int(4 * sps / 256); ++b)
          {
             float x[256];
@@ -234,7 +272,7 @@ int main(int argc, char** argv)
       // Nothing but noise and steady hum: no note may appear
       for (double hum : {0.0, 0.0005, 0.003})
       {
-         std::mt19937 g(7); std::normal_distribution<double> gauss(0, 1);
+         std::mt19937 g(7); gaussian gauss;
          tuner_engine e{48000}; int shown = 0;
          for (int b = 0; b != 48000 * 10 / 256; ++b)
          {

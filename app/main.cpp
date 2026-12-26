@@ -7,11 +7,46 @@
 #include <cstring>
 #include <thread>
 
+#if defined(_WIN32)
+#include <io.h>
+#include <windows.h>
+#endif
+
 namespace el = cycfi::elements;
 using namespace std::chrono_literals;
 
 namespace
 {
+#if defined(_WIN32)
+   // A windowed program is given no terminal. Borrow the one it was started
+   // from, unless the output already goes to a file or a pipe.
+   class terminal
+   {
+   public:
+      terminal()
+      {
+         if (_fileno(stdout) >= 0 || !AttachConsole(ATTACH_PARENT_PROCESS))
+            return;
+         _was = GetConsoleOutputCP();
+         SetConsoleOutputCP(CP_UTF8);        // device names
+         std::freopen("CONOUT$", "w", stdout);
+         std::puts("");                      // off the prompt's line
+      }
+
+      ~terminal()
+      {
+         std::fflush(stdout);
+         if (_was)
+            SetConsoleOutputCP(_was);
+      }
+
+   private:
+      UINT _was = 0;
+   };
+#else
+   struct terminal { terminal() {} };
+#endif
+
    int index_of(std::vector<spiffy::input_device> const& devices, std::string const& name)
    {
       auto i = std::find_if(devices.begin(), devices.end(), [&](auto const& d) { return d.name == name; });
@@ -96,8 +131,16 @@ namespace
          _then = now;
          _panel.update(_input.latest(), std::min(dt, 0.1));
          _panel.heard_on(_input.heard_on());
-         _view.post(16ms, [this] { tick(); });
+         _view.post(frame, [this] { tick(); });
       }
+
+      // Elements looks at its timers every 15.6 ms on Windows, so a wait of 16
+      // would last two looks, and halve the frame rate
+#if defined(_WIN32)
+      static constexpr auto frame = 8ms;
+#else
+      static constexpr auto frame = 16ms;
+#endif
 
       spiffy::settings                    _settings;
       std::vector<spiffy::input_device>   _devices;
@@ -111,10 +154,13 @@ namespace
 
 int main(int argc, char** argv)
 {
-   if (argc > 1 && !std::strcmp(argv[1], "--listen"))
-      return run_in_terminal(argc > 2 ? std::atof(argv[2]) : 30);
    if (argc > 1)
+   {
+      terminal const out;
+      if (!std::strcmp(argv[1], "--listen"))
+         return run_in_terminal(argc > 2 ? std::atof(argv[2]) : 30);
       return std::puts("usage: spiffyTuner [--listen [seconds]]"), 2;
+   }
    el::init_resources();
    tuner_app app;
    app.run();

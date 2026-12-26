@@ -18,15 +18,28 @@ namespace spiffy
          return s;
       }
 
-      // "Focusrite Scarlett 6i6 Analog Surround 2.1": the end is PipeWire's
-      // name for a profile, and only widens the window
+      // As much of a device's name as fits without widening the window
       std::string brief(std::string name)
       {
+#if defined(__linux__)
+         // "Focusrite Scarlett 6i6 Analog Surround 2.1": the end is PipeWire's
+         // name for a profile
          for (char const* tail : {" Analog ", " Digital ", " Multichannel", " Pro"})
             if (auto const at = name.find(tail); at != std::string::npos && at > 0)
                name.erase(at);
-         if (name.size() > 28)
-            name = name.substr(0, 27) + "\u2026";
+         std::size_t const most = 28;
+#else
+         // "Line In (Blackmagic DeckLink 8K Pro Mini (1) Audio)": what tells
+         // two apart can be near the end
+         std::size_t const most = 56;
+#endif
+         if (name.size() > most)
+         {
+            std::size_t at = most - 1;
+            while (at > 0 && (name[at] & 0xC0) == 0x80)     // not inside a UTF-8 character
+               --at;
+            name = name.substr(0, at) + "\u2026";
+         }
          return name;
       }
 
