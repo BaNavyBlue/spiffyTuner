@@ -80,11 +80,15 @@ namespace spiffy
                   htile(
                      hsize(286, titled("Reference, A4", hold(reference_controls())))
                    , hspace(16)
-                   , hsize(178, titled("Tuning", hold(tuning_menu())))
+                   , hsize(290, titled("Scale", hold(scale_controls())))
                    , hspace(16)
-                   , titled("Input", hold(source_menu()))
+                   , titled("Tuning", hold(tuning_menu()))
+                  )))
+             , vsize(66, margin({4, 14, 4, 0},
+                  htile(
+                     titled("Input", hold(source_menu()))
                    , hspace(16)
-                   , hsize(142, titled("Channel", hold(channel_menu())))
+                   , hsize(160, titled("Channel", hold(channel_menu())))
                   )))
             ))
        , box(rgba(30, 33, 39, 255))
@@ -111,6 +115,31 @@ namespace spiffy
        , hold(menu)
        , hspace(3), nudge("+.1", 0.1), hspace(3), nudge("+1", 1)
       ));
+   }
+
+   element_ptr tuner_panel::scale_controls()
+   {
+      auto nudge = [this](char const* text, int by)
+      {
+         auto b = button(text);
+         b.on_click = [this, by](bool) { divisions(_settings.divisions + by); };
+         return hsize(42, std::move(b));
+      };
+
+      std::vector<choice> items;
+      for (int n : {12, 24, 5, 7, 10, 15, 17, 19, 22, 31, 41, 53, 72})
+         items.push_back({edo{n}.name(), [this, n] { divisions(n); }});
+      auto [menu, text] = choice_menu(edo{_settings.divisions}.name(), std::move(items));
+      _scale_label = text;
+      return share(htile(nudge("-1", -1), hspace(3), hold(menu), hspace(3), nudge("+1", 1)));
+   }
+
+   void tuner_panel::divisions(int n)
+   {
+      _settings.divisions = std::clamp(n, min_divisions, max_divisions);
+      _settings.save();
+      _scale_label->set_text(edo{_settings.divisions}.name());
+      _view.refresh();
    }
 
    element_ptr tuner_panel::tuning_menu()
@@ -197,7 +226,7 @@ namespace spiffy
    {
       auto const& all = tunings();
       auto t = std::find_if(all.begin(), all.end(), [&](auto const& x) { return x.name == _settings.tuning; });
-      if (_display->update(r, _settings.reference, t == all.end() ? all.front() : *t, dt))
+      if (_display->update(r, _settings.reference, edo{_settings.divisions}, t == all.end() ? all.front() : *t, dt))
          _view.refresh(*_display);
    }
 }

@@ -32,16 +32,17 @@ namespace
       input.channel(saved.channel);
       if (auto const error = input.open(devices[chosen]); !error.empty())
          return std::printf("%s\n", error.c_str()), 1;
-      std::printf("listening to %s, A4 = %.1f Hz\n", devices[chosen].name.c_str(), saved.reference);
+      spiffy::edo const scale{saved.divisions};
+      std::printf("listening to %s, A4 = %.1f Hz, %s\n", devices[chosen].name.c_str(), saved.reference, scale.name().c_str());
       for (double t = 0; t < seconds; t += 0.25)
       {
          std::this_thread::sleep_for(250ms);
          auto const r = input.latest();
          if (r.active)
          {
-            auto const n = spiffy::nearest(r.frequency, saved.reference, spiffy::tunings().front());
-            std::printf("input %d  %6.1f dBFS  %s%d  %9.3f Hz  %+7.2f cents\n", input.heard_on() + 1, r.level_db,
-               spiffy::note_letter(n.midi).c_str(), spiffy::note_octave(n.midi), r.frequency, n.cents);
+            auto const n = spiffy::nearest(r.frequency, saved.reference, scale, spiffy::tunings().front());
+            std::printf("input %d  %6.1f dBFS  %-6s  %9.3f Hz  %+7.2f cents\n", input.heard_on() + 1, r.level_db,
+               scale.text(n.name).c_str(), r.frequency, n.cents);
          }
          else
             std::printf("input %d  %6.1f dBFS\n", input.heard_on() + 1, r.level_db);
@@ -58,7 +59,7 @@ namespace
        : el::app{"spiffyTuner"}
        , _settings{spiffy::settings::load()}
        , _devices{spiffy::input_devices()}
-       , _window{name(), el::window::standard, el::rect{40, 40, 960, 600}}
+       , _window{name(), el::window::standard, el::rect{40, 40, 960, 670}}
        , _view{_window}
        , _panel{_view, _settings, sources(), index_of(_devices, _settings.device)}
       {

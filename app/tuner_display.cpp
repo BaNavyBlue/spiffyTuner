@@ -12,7 +12,6 @@ namespace spiffy
    namespace
    {
       constexpr double in_tune = 1.0;     // cents either way
-      constexpr double close_by = 10.0;
 
       color const ink      = rgba(236, 239, 244, 255);
       color const muted    = rgba(138, 147, 161, 255);
@@ -41,13 +40,24 @@ namespace spiffy
    color tuner_display::state_color() const
    {
       double const off = std::abs(_target.cents);
+      double const close_by = std::min(10.0, _edo.step_cents() / 10);
       return off <= in_tune ? good : off <= close_by ? near_ : far_;
    }
 
-   bool tuner_display::update(reading const& r, double a4, tuning const& t, double dt)
+   // Half a step of the scale either way, rounded up to an easy number
+   double tuner_display::reach_cents() const
+   {
+      for (double s : {10, 15, 20, 25, 30, 50, 75, 100})
+         if (s >= _edo.step_cents() / 2)
+            return s;
+      return 150;
+   }
+
+   bool tuner_display::update(reading const& r, double a4, edo const& scale, tuning const& t, double dt)
    {
       bool const level_moved = std::abs(r.level_db - _reading.level_db) > 0.5;
-      bool const setup_changed = a4 != _a4 || t.name != _tuning.name;
+      bool const setup_changed = a4 != _a4 || t.name != _tuning.name
+         || scale.divisions() != _edo.divisions();
       bool const fresh = r.active && (!_seen || r.note != _reading.note);
       double const held = _reading.frequency;
       double const was = _glow;
@@ -56,6 +66,7 @@ namespace spiffy
       if (!r.active && _seen)
          _reading.frequency = held;       // keep the last note on show, dimmed
       _a4 = a4;
+      _edo = scale;
       if (setup_changed)
          _tuning = t;
       _seen |= r.active;
@@ -63,8 +74,8 @@ namespace spiffy
 
       if (_seen && _reading.frequency > 0)
       {
-         _target = nearest(_reading.frequency, _a4, _tuning);
-         double const goal = std::clamp(_target.cents, -50.0, 50.0);
+         _target = nearest(_reading.frequency, _a4, _edo, _tuning);
+         double const goal = std::clamp(_target.cents, -reach_cents(), reach_cents());
          _needle = fresh ? goal : _needle + (goal - _needle) * (1 - std::exp(-dt / 0.05));
          // As on a real strobe: it turns by the difference in frequency, and
          // stands still when there is none
@@ -112,20 +123,63 @@ namespace spiffy
       }
 
       // Note name, with its accidental and octave set beside it
-      bool const flats = _tuning.name.find("Eb") != std::string::npos;
-      std::string const name = note_letter(_target.midi, flats);
-      std::string const letter = name.substr(0, 1), accidental = name.substr(1);
-      cnv.fill_style(state_color().opacity(shade));
+      auto const& name = _target.name;
+      color const lit = state_color().opacity(shade);
+      cnv.fill_style(lit);
       cnv.font(display().size(size * 0.98f));
-      float const w = cnv.measure_text(letter).size.x;
+      std::string const letter{name.letter};
+      float const w = cnv.measure_text(letter).size.x, right = mid + w / 2;
       cnv.text_align(canvas::center);
       cnv.fill_text(letter, {mid, base});
       cnv.text_align(canvas::left);
       cnv.font(display().size(size * 0.36f));
-      cnv.fill_text(accidental, {mid + w / 2 + 6, base - size * 0.44f});
+      point const sign{right + 6, base - size * 0.44f};
+      if (int const half = _edo.half(name); half > 0)
+      {
+         // Half sharp: a sharp with one upright
+         float const tall = size * 0.29f, wide = tall * 0.62f, x = sign.x + wide / 2;
+         cnv.stroke_style(lit);
+         cnv.line_width(tall * 0.10f);
+         cnv.move_to(x, sign.y + tall * 0.04f);
+         cnv.line_to(x, sign.y - tall * 1.04f);
+         cnv.stroke();
+         cnv.line_width(tall * 0.13f);
+         for (float up : {0.32f, 0.66f})
+         {
+            cnv.move_to(sign.x, sign.y - tall * (up - 0.05f));
+            cnv.line_to(sign.x + wide, sign.y - tall * (up + 0.05f));
+            cnv.stroke();
+         }
+      }
+      else if (half < 0)
+      {
+         // Half flat: a flat turned round
+         auto const turned = cnv.new_state();
+         cnv.translate(sign.x + cnv.measure_text("b").size.x, sign.y);
+         cnv.scale(-1, 1);
+         cnv.fill_text("b", {0, 0});
+      }
+      else
+      {
+         if (name.accidental)
+            cnv.fill_text(name.accidental > 0 ? "#" : "b", sign);
+
+         // One arrow before the letter for each step up or down from the name
+         float const side = size * 0.13f, x = mid - w / 2 - side - 12;
+         for (int i = 0; i != std::abs(name.ups); ++i)
+         {
+            float const top = base - size * 0.70f + i * side * 1.15f;
+            float const tip = name.ups > 0 ? top : top + side, foot = name.ups > 0 ? top + side : top;
+            cnv.move_to(x + side / 2, tip);
+            cnv.line_to(x + side, foot);
+            cnv.line_to(x, foot);
+            cnv.close_path();
+            cnv.fill();
+         }
+      }
       cnv.fill_style(muted.opacity(shade));
       cnv.font(display().size(size * 0.24f));
-      cnv.fill_text(std::to_string(note_octave(_target.midi)), {mid + w / 2 + 8, base});
+      cnv.fill_text(std::to_string(name.octave), {right + 8, base});
 
       // Frequency on the left, cents on the right
       float const big = size * 0.24f;
@@ -142,6 +196,9 @@ namespace spiffy
       cnv.fill_style(muted.opacity(shade));
       cnv.text_align(canvas::left);
       cnv.fill_text(number("target %.2f Hz", _target.frequency), {area.left, base - size * 0.26f + 24});
+      if (int const n = _edo.divisions(); n != standard_divisions)
+         cnv.fill_text("step " + std::to_string(((_target.step % n) + n) % n) + " of " + std::to_string(n)
+            + ", from A", {area.left, base - size * 0.26f + 45});
       cnv.text_align(canvas::right);
       cnv.fill_style(state_color().opacity(shade));
       cnv.fill_text(std::abs(_target.cents) <= in_tune ? "in tune"
@@ -191,22 +248,24 @@ namespace spiffy
       auto& cnv = ctx.canvas;
       float const mid = area.left + area.width() / 2, reach = area.width() / 2 - 14;
       float const top = area.top + 4, tall = area.height() * 0.46f;
-      auto at = [&](double cents) { return mid + float(cents / 50) * reach; };
+      double const full = reach_cents();
+      auto at = [&](double cents) { return mid + float(cents / full) * reach; };
 
       cnv.font(body().size(13));
       cnv.text_align(canvas::center);
-      for (int c = -50; c <= 50; c += 5)
+      for (int i = -10; i <= 10; ++i)
       {
-         bool const major = c % 10 == 0;
-         cnv.stroke_style(c == 0 ? muted : line);
-         cnv.line_width(c == 0 ? 2 : 1);
+         double const c = full * i / 10;
+         bool const major = i % 2 == 0;
+         cnv.stroke_style(i == 0 ? muted : line);
+         cnv.line_width(i == 0 ? 2 : 1);
          cnv.move_to(at(c), top + (major ? 0 : tall * 0.4f));
          cnv.line_to(at(c), top + tall);
          cnv.stroke();
-         if (c == 0 || std::abs(c) % 20 == 10)      // 10, 30, 50 either way
+         if (i == 0 || std::abs(i) % 4 == 2)       // a fifth, three fifths, all of it
          {
-            char s[8];
-            std::snprintf(s, sizeof s, c ? "%+d" : "%d", c);
+            char s[16];
+            std::snprintf(s, sizeof s, i ? "%+.0f" : "%.0f", c);
             cnv.fill_style(muted);
             cnv.fill_text(s, {at(c), top + tall + 17});
          }
@@ -228,7 +287,6 @@ namespace spiffy
       if (_tuning.strings.empty())
          return;
 
-      bool const flats = _tuning.name.find("Eb") != std::string::npos;
       float const step = std::min(64.0f, area.width() / _tuning.strings.size());
       float x = mid - step * (_tuning.strings.size() - 1) / 2;
       for (int i = 0; i != int(_tuning.strings.size()); ++i, x += step)
@@ -240,8 +298,7 @@ namespace spiffy
             cnv.fill_round_rect({x - 24, y - 18, x + 24, y + 7}, 12);
          }
          cnv.fill_style(on ? ink : muted);
-         int const n = _tuning.strings[i];
-         cnv.fill_text(note_letter(n, flats) + std::to_string(note_octave(n)), {x, y});
+         cnv.fill_text(_edo.text(_tuning.strings[i]), {x, y});
       }
    }
 

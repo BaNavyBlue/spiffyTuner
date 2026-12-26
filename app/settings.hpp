@@ -13,6 +13,7 @@ namespace spiffy
    struct settings
    {
       double         reference = standard_reference;
+      int            divisions = standard_divisions;     // of the octave
       std::string    tuning = "Chromatic";
       std::string    device;
       int            channel = -1;        // automatic
@@ -43,6 +44,8 @@ namespace spiffy
             {
                if (key == "reference")
                   s.reference = std::clamp(std::stod(value), min_reference, max_reference);
+               else if (key == "divisions")
+                  s.divisions = std::clamp(std::stoi(value), min_divisions, max_divisions);
                else if (key == "tuning")
                   s.tuning = value;
                else if (key == "device")
@@ -62,7 +65,7 @@ namespace spiffy
             return;
          std::error_code ignored;
          std::filesystem::create_directories(p.parent_path(), ignored);
-         std::ofstream(p) << "reference=" << reference << "\ntuning=" << tuning
+         std::ofstream(p) << "reference=" << reference << "\ndivisions=" << divisions << "\ntuning=" << tuning
             << "\ndevice=" << device << "\nchannel=" << channel << '\n';
       }
    };

@@ -21,7 +21,7 @@ namespace spiffy
       void              draw(el::context const& ctx) override;
 
       // Advance by dt seconds. True when it needs drawing again.
-      bool              update(reading const& r, double a4, tuning const& t, double dt);
+      bool              update(reading const& r, double a4, edo const& scale, tuning const& t, double dt);
       void              message(std::string text)     { _message = std::move(text); }
 
    private:
@@ -32,9 +32,11 @@ namespace spiffy
       void              draw_strings(el::context const& ctx, el::rect area);
       void              draw_level(el::context const& ctx, el::rect area);
       el::color         state_color() const;
+      double            reach_cents() const;     // cents either way on the scale
 
       reading           _reading;
       target            _target;
+      edo               _edo;
       tuning            _tuning;
       std::string       _message;
       double            _a4 = standard_reference;

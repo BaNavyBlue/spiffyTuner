@@ -29,10 +29,12 @@ namespace spiffy
    private:
 
       el::element_ptr   reference_controls();
+      el::element_ptr   scale_controls();
       el::element_ptr   tuning_menu();
       el::element_ptr   source_menu();
       el::element_ptr   channel_menu();
       void              reference(double a4);
+      void              divisions(int n);
       void              build();
 
       el::view&                        _view;
@@ -41,6 +43,7 @@ namespace spiffy
       int                              _source;
       std::shared_ptr<tuner_display>   _display;
       std::shared_ptr<el::basic_label> _reference_label;
+      std::shared_ptr<el::basic_label> _scale_label;
       std::shared_ptr<el::basic_label> _channel_label;
       int                              _heard_on = -1;
    };

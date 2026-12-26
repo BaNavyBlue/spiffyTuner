@@ -6,6 +6,7 @@ A strobe-style guitar and bass tuner built on the Cycfi libraries:
 
 - Reads from B0 on a 5-string bass (about 31 Hz) to the 24th fret of a guitar
 - A4 reference from 380 to 480 Hz, in steps of 0.1 Hz, with common presets
+- Quarter tones, or any equal division of the octave (EDO) from 5 to 72
 - Chromatic, or a fixed tuning: guitar (standard, drop D, Eb, D, DADGAD,
   open G, 7-string) and bass (4, 5 and 6 strings, drop D)
 - Any input of the audio interface, or automatically the one being played
@@ -34,6 +35,23 @@ The strobe turns by the difference between the string and its target: right
 when sharp, left when flat, still when in tune. The upper rings turn two and
 four times as fast, so they show the last fraction of a cent. The display goes
 green within 1 cent.
+
+## Quarter tones and other EDOs
+
+The Scale menu has the common ones, 24-EDO being quarter tones; the buttons
+beside it reach the rest one at a time. A4 is always a note of the scale, at
+the reference pitch, and the cent scale narrows to about half a step: 25 cents
+either way for quarter tones.
+
+Notes get their names from the scale's own best fifth, so C# and Db are
+different notes in 17, 19 or 31. Where a step is half a sharp it is drawn with
+a half sharp or half flat sign. Any other step without a plain name is counted
+from its neighbour, one arrow before the letter for each step up or down. The
+line under the target frequency gives the step's number, counted from A.
+
+A fixed tuning follows the scale too: its strings are the scale's notes of
+those names. In 19-EDO a guitar's low E is 82.16 Hz, not 82.41. In 12 and 24
+they are where they always were.
 
 ## How it measures
 
@@ -76,7 +94,7 @@ The window can be drawn to PNG files without a display:
 | Path | What |
 |---|---|
 | `src/tuner_engine.*` | Pitch measurement; no audio I/O or UI |
-| `src/notes.hpp` | Notes, reference pitch, tunings |
+| `src/notes.hpp` | Scales, note names, reference pitch, tunings |
 | `app/audio_input.*` | Capture through q_io, analysis thread |
 | `app/tuner_display.*`, `app/tuner_panel.*` | The Elements UI |
 | `cmake/deps.cmake` | Pinned versions of Q, Elements and RtAudio |

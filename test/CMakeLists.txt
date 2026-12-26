@@ -7,3 +7,7 @@ target_link_libraries(test_engine PRIVATE Threads::Threads)
 foreach (group accuracy hum notes gate)
    add_test(NAME engine_${group} COMMAND test_engine ${group})
 endforeach()
+
+add_executable(test_notes test_notes.cpp)
+target_include_directories(test_notes PRIVATE "${PROJECT_SOURCE_DIR}/src")
+add_test(NAME notes_and_scales COMMAND test_notes)
