@@ -61,11 +61,25 @@ if (NOT q_dir)
 endif()
 add_subdirectory("${q_dir}/q_lib" q_lib)
 
+# Q opens a device by its name alone. Windows gives an interface's inputs and
+# outputs the same name and lists the outputs first, so Q would record what is
+# being played. Build a copy that asks for the right direction as well.
+file(READ "${q_dir}/q_io/src/audio_stream.cpp" q_stream)
+set(q_by_name "if (_audio.getDeviceInfo(id).name == name)")
+string(FIND "${q_stream}" "${q_by_name}" at)
+if (at EQUAL -1)
+   message(WARNING "Q looks devices up differently now: check that the fix in cmake/deps.cmake is still needed")
+endif()
+string(REPLACE "${q_by_name}"
+   "if (auto const info = _audio.getDeviceInfo(id); info.name == name && (output? info.outputChannels : info.inputChannels))"
+   q_stream "${q_stream}")
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/q_audio_stream.cpp" CONTENT "${q_stream}" @ONLY)
+
 # q_io's audio half. Its own CMakeLists also builds the MIDI half, which a
 # tuner has no use for and which downloads a further library.
 add_library(q_audio STATIC
    "${q_dir}/q_io/src/audio_device.cpp"
-   "${q_dir}/q_io/src/audio_stream.cpp"
+   "${CMAKE_BINARY_DIR}/q_audio_stream.cpp"
 )
 target_include_directories(q_audio PUBLIC "${q_dir}/q_io/include")
 target_link_libraries(q_audio PUBLIC libq PRIVATE rtaudio)
