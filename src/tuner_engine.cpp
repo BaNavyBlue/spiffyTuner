@@ -137,6 +137,7 @@ namespace spiffy
    {
       _recent.clear();
       _strays = 0;
+      _misses = 0;
       _recheck = false;
       _since_onset = 0;
       _coarse = 0;
@@ -200,7 +201,17 @@ namespace spiffy
 
       auto const r = refine(n, _coarse);
       if (r.used == 0 || std::abs(cents(r.f1, _coarse * r.scale)) > 60)
+      {
+         // The coarse stage takes a new note near a third of the old one, say,
+         // for the old one still. When nothing fits for 0.2 s it starts afresh.
+         if (++_misses == 8)
+         {
+            _misses = 0;
+            _pd.reset();
+         }
          return;
+      }
+      _misses = 0;
       if (r.used >= 4)
          _prior_b += 0.2 * (r.B - _prior_b);
       double const now = std::log2(r.f1);
@@ -242,29 +253,37 @@ namespace spiffy
       };
       look_at(window_seconds(f));
 
+      // The phasor at `freq` in `len` samples from `p`, under a Hann window
+      auto phasor = [&](float const* p, std::size_t len, double freq)
+      {
+         cpx const turn = std::polar(1.0, -two_pi * freq / _rate), bend = std::polar(1.0, two_pi / len);
+         cpx osc{1, 0}, win{1, 0}, acc{0, 0};
+         for (std::size_t i = 0; i != len; ++i)
+         {
+            acc += double(p[i]) * (0.5 - 0.5 * win.real()) * osc;
+            osc *= turn;
+            win *= bend;
+         }
+         return acc / double(len);
+      };
+
       // Frequency near `guess`, from the phase advance between two Hann
       // windows `shift` samples apart. Unambiguous within rate/(2 shift).
       auto measure_at = [&](double guess, std::size_t shift, double& amplitude)
       {
          std::size_t const len = n - shift;
          double const w = two_pi * guess / _rate;
-         cpx const turn = std::polar(1.0, -w), bend = std::polar(1.0, two_pi / len);
-         std::array<cpx, 2> z;
-         for (int h = 0; h != 2; ++h)
-         {
-            float const* p = x + h * shift;
-            cpx osc{1, 0}, win{1, 0}, acc{0, 0};
-            for (std::size_t i = 0; i != len; ++i)
-            {
-               acc += double(p[i]) * (0.5 - 0.5 * win.real()) * osc;
-               osc *= turn;
-               win *= bend;
-            }
-            z[h] = acc / double(len);
-         }
-         amplitude = std::abs(z[1]);
-         double const advance = std::arg(z[1] * std::conj(z[0]) * std::polar(1.0, -w * double(shift)));
+         cpx const before = phasor(x, len, guess), after = phasor(x + shift, len, guess);
+         amplitude = std::abs(after);
+         double const advance = std::arg(after * std::conj(before) * std::polar(1.0, -w * double(shift)));
          return guess + advance * _rate / (two_pi * shift);
+      };
+
+      // Whether a partial is a peak, or the slope of something beside it
+      auto stands_out = [&](double freq, double amplitude)
+      {
+         double const side = 2.5 * _rate / n;
+         return std::max(std::abs(phasor(x, n, freq - side)), std::abs(phasor(x, n, freq + side))) <= amplitude / 3;
       };
 
       // The coarse estimate can be tens of cents out, which for an upper
@@ -303,11 +322,7 @@ namespace spiffy
 
          // Energy at every m-th partial only means f is a subharmonic, and
          // the note is m times higher. A string never lacks all the others.
-         int m = 0;
-         for (auto const& p : found)
-            m = std::gcd(m, p.k);
          auto r = solve(found, _prior_b);
-         r.multiple = std::max(m, 1);
 
          // Two strings ringing together repeat at a common, lower pitch: a
          // fifth looks like partials 2, 3, 4 and 6, a fourth like 3, 4, 6 and
@@ -315,15 +330,31 @@ namespace spiffy
          // long way as it rings, but in a mixture they are not there at all.
          // Without them, take the stronger of the two series. A note already
          // on show has proved itself and is not questioned.
-         bool const whole = heard[1] > 0.02 * strongest
-            || (heard[2] > 0.03 * strongest && heard[3] > 0.03 * strongest
-               && std::max(heard[5], heard[7]) > 0.005 * strongest)
-            || (_smooth != 0 && std::abs(std::log2(fc) - _smooth) * 1200 < 70);
+         //
+         // A partial close by, or a pluck inside the window, spreads far enough
+         // to look like one of those. If what is there does not stand out from
+         // its surroundings it proves nothing yet, and the reading waits.
+         auto shows = [&](bool clearly)
+         {
+            auto there = [&](int k, double least)
+            {
+               return heard[k] > least * strongest && (!clearly || stands_out(k * fc, heard[k]));
+            };
+            return there(1, 0.02) || (heard[2] > 0.03 * strongest && heard[3] > 0.03 * strongest
+               && (there(5, 0.005) || there(7, 0.005)));
+         };
+         bool const known = _smooth != 0 && std::abs(std::log2(fc) - _smooth) * 1200 < 70;
+         bool const whole = known || shows(false);
+         r.unsure = whole && !known && !shows(true);
          if (r.multiple == 1 && !found.empty() && !whole)
          {
+            // The string itself must be heard, not only what the two share
             double best = 0;
+            bool const any = std::max({heard[2], heard[3], heard[4]}) > 0.03 * strongest;
             for (int part = 2; part <= 4; ++part)
             {
+               if (any && heard[part] < 0.03 * strongest)
+                  continue;
                double sum = 0;
                for (auto const& p : found)
                   if (p.k % part == 0)
@@ -404,7 +435,7 @@ namespace spiffy
             }
          }
       }
-      if (!rough.used || rough.multiple > 1 || explained < needed)
+      if (!rough.used || rough.unsure || rough.multiple > 1 || rough.mixture > 1 || explained < needed)
          return {};
       auto r = pass(rough, f, n / 3, max_partials);
       r.scale = scale;
@@ -418,7 +449,33 @@ namespace spiffy
       if (p.empty())
          return {};
 
-      std::vector<double> trust(p.size(), 1.0);
+      // Another string may have lent some of these, even the strongest. So
+      // start from the pitch most of them agree on, and let the rest say little.
+      auto pitch = [&](partial const& q) { return q.ratio / std::sqrt(1 + prior_b * q.k * q.k); };
+      auto agrees = [&](partial const& q, double f)
+      {
+         double const off = cents(pitch(q), f) / (3 + 0.05 * q.k * q.k);
+         return 1 / (1 + off * off);
+      };
+      // Where those that agree are all multiples of some m, it is the m-th
+      // partial of this pitch that is a string's own.
+      double most = 0, common = 0;
+      int multiple = 1;
+      for (auto const& q : p)
+      {
+         double sum = 0;
+         for (auto const& other : p)
+            sum += other.amplitude * agrees(other, pitch(q));
+         int m = 0;
+         for (auto const& other : p)
+            if (other.amplitude * agrees(other, pitch(q)) > 0.04 * sum)
+               m = std::gcd(m, other.k);
+         if (sum > most)
+            most = sum, common = pitch(q), multiple = m;
+      }
+      std::vector<double> trust;
+      for (auto const& q : p)
+         trust.push_back(std::pow(agrees(q, common), 2));
       double a = 0, b = 0;
       for (int pass = 0; pass != 3; ++pass)
       {
@@ -448,6 +505,6 @@ namespace spiffy
             trust[i] = 1 / (1 + off * off / 2.25);
          }
       }
-      return {std::sqrt(a + b), b / a, int(p.size())};
+      return {std::sqrt(a + b), b / a, int(p.size()), multiple};
    }
 }

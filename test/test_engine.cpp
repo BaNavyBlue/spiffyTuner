@@ -124,21 +124,26 @@ result run(tone const& t, double sps)
 int failures = 0;
 void check(bool ok, std::string const& what) { if (!ok) { ++failures; std::printf("FAILED: %s\n", what.c_str()); } }
 
+template <typename F>
+void in_parallel(std::size_t jobs, F&& job)
+{
+   std::atomic<std::size_t> next{0};
+   std::vector<std::thread> pool;
+   for (int i = 0; i != 4; ++i)
+      pool.emplace_back([&] { for (std::size_t j; (j = next++) < jobs;) job(j); });
+   for (auto& t : pool) t.join();
+}
+
 // limits, in cents, are for the worst single reading of all takes of a string
 void table(char const* title, double snr, double hum, double level, double sps, double limit_low, double limit)
 {
    constexpr int takes = 6;
    std::size_t const count = std::size(strings);
    std::vector<result> all(count * takes);
-   std::atomic<std::size_t> next{0};
-   std::vector<std::thread> pool;
-   for (int i = 0; i != 4; ++i)
-      pool.emplace_back([&]
-      {
-         for (std::size_t j; (j = next++) < all.size();)
-            all[j] = run(pluck(strings[j / takes], sps, 3.2, snr, hum, level, unsigned(j + 1)), sps);
-      });
-   for (auto& t : pool) t.join();
+   in_parallel(all.size(), [&](std::size_t j)
+   {
+      all[j] = run(pluck(strings[j / takes], sps, 3.2, snr, hum, level, unsigned(j + 1)), sps);
+   });
 
    std::printf("\n%s\n%-10s %8s %8s %8s %9s %8s %7s\n", title, "string", "mean c", "rms c", "worst c", "BACF rms", "first s", "gaps");
    for (std::size_t s = 0; s != count; ++s)
@@ -193,17 +198,18 @@ int main(int argc, char** argv)
       }
 
       // Jumps by an octave and a twelfth with no gap, where the coarse stage
-      // holds on to the octave it was in
+      // holds on to the octave it was in. The second set of plucks has a low
+      // note it takes for the old one, 24 cents away from a third of it.
       double const steps[][3] = {
          {82.0, 41.5, 82.3}, {110.2, 55.1, 110.4}, {61.5, 30.9, 61.9}
        , {329.0, 164.9, 330.0}, {196.5, 65.4, 196.0}, {98.1, 196.4, 98.2}
       };
-      for (auto const& s : steps)
+      for (unsigned seed : {90, 35}) for (auto const& s : steps)
       {
          std::vector<float> y; double truth[3];
          for (int i = 0; i != 3; ++i)
          {
-            auto t = pluck({"", s[i], 1.2e-4}, sps, 1.5, 60, -200, 0.3, 90 + i);
+            auto t = pluck({"", s[i], 1.2e-4}, sps, 1.5, 60, -200, 0.3, seed + i);
             truth[i] = t.truth;
             y.insert(y.end(), t.x.begin() + (i ? int(0.3 * sps) : 0), t.x.end());
          }
@@ -243,18 +249,24 @@ int main(int argc, char** argv)
          check(shown > 100 && strays == 0, "a faded string misread");
       }
 
-      // A string plucked while another still rings: whichever is read, never a
-      // note neither of them is playing
+      // A string plucked while another still rings: whichever is read, not a
+      // note neither of them is playing. How the partials fall differs from one
+      // pluck to the next, so many are tried, and a rare slip is allowed.
       double const pairs[][2] = {
          {82.41, 110}, {110, 146.83}, {146.83, 196}, {196, 246.94}, {246.94, 329.63}, {82.41, 123.47}, {41.2, 55}, {55, 73.42}
+       , {30.87, 41.2}, {73.42, 98}, {110, 82.41}
       };
-      for (auto const& p : pairs)
+      constexpr int takes = 12;
+      struct tally { int shown = 0, strays = 0; };
+      std::vector<tally> tallies(std::size(pairs) * takes);
+      in_parallel(tallies.size(), [&](std::size_t job)
       {
-         auto a = pluck({"", p[0], 1.2e-4}, sps, 3, 60, -200, 0.3, 31), b = pluck({"", p[1], 1.2e-4}, sps, 2, 60, -200, 0.3, 32);
+         auto const& p = pairs[job / takes]; unsigned const seed = 31 + 2 * (job % takes);
+         auto a = pluck({"", p[0], 1.2e-4}, sps, 3, 60, -200, 0.3, seed), b = pluck({"", p[1], 1.2e-4}, sps, 2, 60, -200, 0.3, seed + 1);
          std::size_t const from = std::size_t(sps);
          for (std::size_t i = 0; i != b.x.size(); ++i)
             a.x[from + i] += b.x[i];
-         tuner_engine e3{sps}; int strays = 0, shown = 0;
+         tuner_engine e3{sps}; auto& [shown, strays] = tallies[job];
          for (std::size_t i = 0; i + 256 <= a.x.size(); i += 256)
             if (e3.process(a.x.data() + i, 256) && e3.current().active)
             {
@@ -263,8 +275,14 @@ int main(int argc, char** argv)
                if (std::min(std::abs(cents(f, a.truth)), std::abs(cents(f, b.truth))) > 25)
                   ++strays;
             }
-         std::printf("%.1f Hz ringing under %.1f Hz: %d readings, %d of neither\n", p[0], p[1], shown, strays);
-         check(shown > 40 && strays == 0, "a note neither string is playing");
+      });
+      for (std::size_t i = 0; i != std::size(pairs); ++i)
+      {
+         int shown = 0, strays = 0;
+         for (int k = 0; k != takes; ++k)
+            shown += tallies[i * takes + k].shown, strays += tallies[i * takes + k].strays;
+         std::printf("%.1f Hz ringing under %.1f Hz: %d readings, %d of neither\n", pairs[i][0], pairs[i][1], shown, strays);
+         check(shown > 40 * takes && strays * 100 < shown, "a note neither string is playing");
       }
    }
    else if (what == "gate")

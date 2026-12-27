@@ -54,7 +54,7 @@ namespace spiffy
    private:
 
       struct partial { double ratio, amplitude; int k; };
-      struct fit     { double f1 = 0, B = 0; int used = 0; int multiple = 1; int mixture = 1; double scale = 1; };
+      struct fit     { double f1 = 0, B = 0; int used = 0; int multiple = 1; int mixture = 1; double scale = 1; bool unsure = false; };
 
       void           sample(float s);
       void           coarse_estimate(double f);
@@ -79,6 +79,7 @@ namespace spiffy
       double         _coarse = 0;
       std::vector<double> _recent;        // latest coarse estimates
       int            _strays = 0;         // of them, in a row, on another note
+      int            _misses = 0;         // measurements in a row that gave nothing
       bool           _recheck = false;    // the coarse stage has moved
 
       // Decimated input for the fine stage, newest last

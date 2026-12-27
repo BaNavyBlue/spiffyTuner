@@ -123,6 +123,10 @@ only as a starting point:
 3. Report the first partial. The partials present also show when BACF has
    settled an octave (or more) too low or too high, which is corrected.
 
+With two strings ringing at once it reads one of them, and keeps its last reading
+while it cannot tell which. Of 3,360 synthetic pairs, 12 showed a note that
+neither string was playing at some moment.
+
 Errors on synthetic strings of known pitch, from `ctest`. Worst is the largest
 single reading over six takes of each of 13 strings:
 
