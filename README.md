@@ -41,6 +41,10 @@ Needs Git, CMake 3.21, and Visual Studio 2022 with its C++ tools, version
 The program is `spiffyTuner.exe` and the `resources` folder beside it. Copy the
 two together to wherever they should live; there is nothing to install.
 
+    powershell -ExecutionPolicy Bypass -File packaging\windows\make-zip.ps1
+
+builds it and leaves a zip of the two, ready to pass on, in `build-windows`.
+
 It starts on the input chosen in Windows' sound settings. The Input menu has
 the others, as Windows divides them: often one entry for each pair of an
 interface's inputs. If some are missing, look for them in the interface's own

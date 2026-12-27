@@ -1,0 +1,111 @@
+# Builds, tests and packages the tuner for Windows and macOS on every push. The
+# packages are kept with the run (Actions, the run, Artifacts). A tag of the
+# version in CMakeLists.txt also publishes them as a release:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022      # Visual Studio 2022 17.14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package
+        shell: pwsh
+        run: ./packaging/windows/make-zip.ps1 dist
+      - name: Test
+        run: ctest --test-dir build-windows -C Release -j4 --output-on-failure
+      - name: Try the package, unpacked elsewhere
+        shell: pwsh
+        run: |
+          $to = Join-Path $env:RUNNER_TEMP 'try'
+          Expand-Archive (Get-Item dist/*.zip) $to
+          Get-ChildItem -Recurse -File $to | ForEach-Object { $_.FullName.Substring($to.Length + 1) }
+          $exe = Join-Path $to 'spiffyTuner/spiffyTuner.exe'
+          $text = Join-Path $env:RUNNER_TEMP 'usage.txt'
+          $p = Start-Process $exe '--help' -Wait -PassThru -RedirectStandardOutput $text
+          Get-Content $text
+          if ($p.ExitCode -ne 2 -or (Get-Content -Raw $text) -notmatch 'usage: spiffyTuner') { throw "It does not run: exit code $($p.ExitCode)" }
+          $p = Start-Process $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          Start-Sleep 6
+          $p.Refresh()
+          if ($p.HasExited) { throw "The window closed by itself: exit code $($p.ExitCode)" }
+          "Window: '$($p.MainWindowTitle)'"
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spiffyTuner-windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15          # Apple silicon
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package
+        # hdiutil now and then finds its image busy on these machines. A second
+        # run finds the building done, and only packs again.
+        run: packaging/macos/make-dmg.sh dist || packaging/macos/make-dmg.sh dist
+      - name: Test
+        run: |
+          cmake --build build-macos/arm64 --target test_engine test_notes -j3
+          ctest --test-dir build-macos/arm64 -j3 --output-on-failure
+      - name: Try the package
+        run: |
+          at="$RUNNER_TEMP/dmg"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$at" dist/*.dmg
+          ditto "$at/spiffyTuner.app" "$RUNNER_TEMP/spiffyTuner.app"
+          hdiutil detach -quiet "$at"
+          app="$RUNNER_TEMP/spiffyTuner.app"
+          codesign --verify --strict "$app"
+          lipo "$app/Contents/MacOS/spiffyTuner" -verify_arch x86_64 arm64
+          text=$("$app/Contents/MacOS/spiffyTuner" --help) && code=0 || code=$?
+          echo "$text"
+          [ "$code" = 2 ] && grep -q 'usage: spiffyTuner' <<< "$text"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spiffyTuner-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          version=${GITHUB_REF_NAME#v}
+          files=("spiffyTuner-$version-windows.zip" "spiffyTuner-$version-macos.dmg")
+          ls -l "${files[@]}"        # the tag and CMakeLists.txt must agree
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Nothing to install besides the tuner itself.
+
+          **Windows** (64-bit): download the `.zip`, unpack the whole folder and run `spiffyTuner.exe`. It is not signed, so Windows may say it protected your PC: choose *More info*, then *Run anyway*.
+
+          **macOS** (11 or later, Intel and Apple silicon): download the `.dmg`, open it and drag spiffyTuner to Applications. It is not notarized, so macOS stops it the first time: allow it in *System Settings*, *Privacy & Security*, *Open Anyway*. Then let it use the microphone, by which macOS means any input.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" --title "spiffyTuner $version" --notes-file "$RUNNER_TEMP/notes.md"
